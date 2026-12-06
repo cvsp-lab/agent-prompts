@@ -3,7 +3,8 @@ const $=id=>document.getElementById(id);
 const url=p=>'prompt.html?id='+encodeURIComponent(p.id);
 const NOT_FOUND='Prompt not found. Select a prompt from the navigation.',FAILED='Unable to load prompt content.';
 let items,raw='',token=0,currentId;
-try{const res=await fetch('prompts/manifest.json',{cache:'no-cache'});if(!res.ok)throw Error();items=await res.json();}
+const DATA=window.PROMPT_DATA||null;
+try{if(DATA&&DATA.manifest)items=DATA.manifest;else{const res=await fetch('prompts/manifest.json',{cache:'no-cache'});if(!res.ok)throw Error();items=await res.json();}}
 catch{$('content').textContent=FAILED;return;}
 
 const side=$('side-list'),links=[];let g;
@@ -41,14 +42,21 @@ async function show(id){
   $('content').textContent='Loading…';
   try{
     if(!/^[a-zA-Z0-9_.-]+\.txt$/.test(p.file))throw Error();
-    const path='prompts/'+encodeURIComponent(p.file);const r=await fetch(path,{cache:'no-cache'});if(!r.ok)throw Error();
-    const text=await r.text();if(t!==token)return;
+    const path='prompts/'+encodeURIComponent(p.file);let text;
+    if(DATA&&DATA.texts&&typeof DATA.texts[p.file]==='string')text=DATA.texts[p.file];
+    else{const r=await fetch(path,{cache:'no-cache'});if(!r.ok)throw Error();text=await r.text();}
+    if(t!==token)return;
     raw=text;$('content').textContent=raw;
-    $('download').href=path;$('download').download=p.file;$('download').hidden=false;$('copy').disabled=false;
+    const dl=$('download');dl.href=path;
+    if(String(self.origin)==='null'){dl.removeAttribute('download');dl.target='_blank';dl.rel='noopener';dl.textContent='Open TXT';}
+    else{dl.download=p.file;}
+    dl.hidden=false;$('copy').disabled=false;
   }catch{if(t===token)$('content').textContent=FAILED;}
 }
 
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(raw);$('feedback').textContent='Prompt copied.';}catch{$('feedback').textContent='Copy unavailable. Select the text or download the original file.';}};
+async function copyText(s){try{await navigator.clipboard.writeText(s);return true;}catch{}
+  try{const ta=document.createElement('textarea');ta.value=s;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok;}catch{return false;}}
+$('copy').onclick=async()=>{$('feedback').textContent=(await copyText(raw))?'Prompt copied.':'Copy unavailable. Select the text or download the original file.';};
 
 document.addEventListener('click',e=>{
   const a=e.target.closest('a');const href=a&&a.getAttribute('href');
@@ -56,10 +64,13 @@ document.addEventListener('click',e=>{
   e.preventDefault();
   const id=new URLSearchParams(href.slice(href.indexOf('?'))).get('id');
   if(id===currentId)return;
-  history.pushState(null,'',href);show(id);
+  show(id);
+  try{history.pushState(null,'',href);}catch{location.hash='id='+encodeURIComponent(id);}
   if(window.scrollY>0)window.scrollTo({top:0});
 });
-window.addEventListener('popstate',()=>show(new URLSearchParams(location.search).get('id')));
+const idFromUrl=()=>{const h=new URLSearchParams(location.hash.slice(1)).get('id');return h!==null?h:new URLSearchParams(location.search).get('id');};
+window.addEventListener('popstate',()=>{const id=idFromUrl();if(id!==currentId)show(id);});
+window.addEventListener('hashchange',()=>{const id=idFromUrl();if(id!==currentId)show(id);});
 
-show(new URLSearchParams(location.search).get('id'));
+show(idFromUrl());
 })();
